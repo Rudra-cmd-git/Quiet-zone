@@ -1,0 +1,6 @@
+{
+  "name": "QuietZone",
+  "description": "Automatic Do Not Disturb geofencing using OpenStreetMap to silence and restore your phone when entering or leaving quiet zones.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="crm_canvas_light">#F6F7FB</color>
+    <color name="crm_canvas_dark">#0B0F19</color>
+    <color name="crm_blue">#2563EB</color>
+    <color name="crm_emerald">#10B981</color>
+</resources>

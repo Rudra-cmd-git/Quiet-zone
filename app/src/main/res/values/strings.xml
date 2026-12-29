@@ -1,0 +1,85 @@
+<resources>
+    <string name="app_name">QuietZone</string>
+    <string name="zen_rule_type_name">QuietZone geofence rule</string>
+
+    <!-- Navigation -->
+    <string name="nav_zones">Zones</string>
+    <string name="nav_map">Map</string>
+    <string name="nav_activity">Activity</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_title">Automatic peace wherever you go</string>
+    <string name="onboarding_subtitle">QuietZone monitors your saved areas on OpenStreetMap and smoothly switches Do Not Disturb on when you arrive and off when you leave.</string>
+    <string name="disclosure_title">Background location notice</string>
+    <string name="disclosure_body">QuietZone collects location data in the background to detect when you enter or exit your saved quiet zones and toggle Do Not Disturb automatically, even when the app is closed or not in use. All locations stay strictly on your device.</string>
+    <string name="action_get_started">Grant Permissions</string>
+    <string name="action_skip_for_now">Skip for now</string>
+
+    <!-- Zones Dashboard -->
+    <string name="zones_empty_title">No quiet zones yet</string>
+    <string name="zones_empty_subtitle">Tap anywhere on the map or search a place to draw your first automatic Do Not Disturb boundary.</string>
+    <string name="action_pick_on_map">Pick first zone on map</string>
+    <string name="action_add_zone">Add Zone</string>
+    <string name="status_paused_title">Automation paused</string>
+    <string name="status_paused_subtitle">All geofences are temporarily suspended. Resume to keep Do Not Disturb in sync.</string>
+    <string name="status_watching_format">Watching %1$d quiet zones</string>
+    <string name="status_watching_single">Watching 1 quiet zone</string>
+    <string name="status_watching_none">Ready to watch your places</string>
+    <string name="readiness_banner_title">Finish setup for reliable switching</string>
+    <string name="readiness_banner_action">Fix permissions</string>
+
+    <!-- Map & Editor -->
+    <string name="map_search_hint">Search a place or address…</string>
+    <string name="map_tap_hint">Tap map to add a quiet zone</string>
+    <string name="editor_new_zone">New Quiet Zone</string>
+    <string name="editor_edit_zone">Edit Quiet Zone</string>
+    <string name="editor_name_label">Zone name</string>
+    <string name="editor_name_placeholder">Library, Office, Gym…</string>
+    <string name="editor_radius_label">Radius</string>
+    <string name="editor_dnd_label">Do Not Disturb level</string>
+    <string name="editor_icon_label">Place icon</string>
+    <string name="editor_notify_label">Notify on enter &amp; exit</string>
+    <string name="action_save_zone">Save Zone</string>
+    <string name="action_delete_zone">Delete</string>
+    <string name="action_cancel">Cancel</string>
+
+    <!-- Activity -->
+    <string name="activity_empty_title">No transitions recorded yet</string>
+    <string name="activity_empty_subtitle">Entries, exits, and automatic Do Not Disturb switches will appear here.</string>
+    <string name="action_clear_history">Clear</string>
+    <string name="dialog_clear_title">Clear activity log?</string>
+    <string name="dialog_clear_body">All recorded geofence and Do Not Disturb events will be removed from this device.</string>
+
+    <!-- Settings -->
+    <string name="settings_permissions_header">Permissions &amp; Reliability</string>
+    <string name="settings_automation_header">Automation</string>
+    <string name="settings_defaults_header">New Zone Defaults</string>
+    <string name="perm_foreground_title">Foreground Location</string>
+    <string name="perm_foreground_desc">Centers the map and saves places near you.</string>
+    <string name="perm_background_title">Background Location</string>
+    <string name="perm_background_desc">Required to detect zone arrivals when closed.</string>
+    <string name="perm_dnd_title">Do Not Disturb Access</string>
+    <string name="perm_dnd_desc">Lets QuietZone register and toggle DND rules.</string>
+    <string name="perm_notifications_title">Notifications</string>
+    <string name="perm_notifications_desc">Shows subtle enter/exit confirmation alerts.</string>
+    <string name="perm_battery_title">Unrestricted Battery</string>
+    <string name="perm_battery_desc">Prevents OEM sleep modes from delaying geofences.</string>
+    <string name="action_resync">Re-sync geofences</string>
+    <string name="action_grant">Grant</string>
+    <string name="action_manage">Open</string>
+    <string name="status_granted">Granted</string>
+    <string name="status_needed">Action needed</string>
+
+    <!-- DND Levels -->
+    <string name="dnd_priority_title">Priority Only</string>
+    <string name="dnd_priority_desc">Starred contacts &amp; alarms</string>
+    <string name="dnd_alarms_title">Alarms Only</string>
+    <string name="dnd_alarms_desc">Only alarms break through</string>
+    <string name="dnd_total_title">Total Silence</string>
+    <string name="dnd_total_desc">Mute everything</string>
+
+    <!-- Notification Channel -->
+    <string name="channel_transitions_name">Zone Transitions</string>
+    <string name="channel_transitions_desc">Subtle alerts when QuietZone switches Do Not Disturb on or off.</string>
+</resources>
