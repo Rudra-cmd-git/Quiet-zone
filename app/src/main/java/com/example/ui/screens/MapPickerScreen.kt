@@ -13,6 +13,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -102,10 +104,12 @@ fun MapPickerScreen(
     permissions: PermissionSnapshot,
     cameraTarget: Pair<GeoCoordinate, Float>?,
     userLocation: GeoCoordinate?,
+    userLocationAccuracyMeters: Float?,
     isDarkTheme: Boolean,
     onCameraTargetConsumed: () -> Unit,
     onMapTap: (GeoCoordinate) -> Unit,
     onZoneMarkerTap: (QuietZoneEntity) -> Unit,
+    onJumpToZone: (QuietZoneEntity) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
     onSuggestionSelected: (PlaceSuggestion) -> Unit,
@@ -276,10 +280,25 @@ fun MapPickerScreen(
                     view.overlays.add(draftMarker)
                 }
 
-                // User current location dot
+                // User current location GPS accuracy circle + dot
                 if (permissions.foregroundLocationGranted && userLocation != null) {
+                    val userPoint = GeoPoint(userLocation.latitude, userLocation.longitude)
+                    val accuracy = userLocationAccuracyMeters
+                    if (accuracy != null && accuracy > 5f) {
+                        val accuracyCircle = Polygon(view).apply {
+                            points = Polygon.pointsAsCircle(
+                                userPoint,
+                                accuracy.coerceAtMost(500f).toDouble()
+                            )
+                            fillPaint.color = withAlpha(indigoArgb, 34)
+                            outlinePaint.color = withAlpha(indigoArgb, 130)
+                            outlinePaint.strokeWidth = 2f
+                        }
+                        view.overlays.add(accuracyCircle)
+                    }
+
                     val userMarker = Marker(view).apply {
-                        position = GeoPoint(userLocation.latitude, userLocation.longitude)
+                        position = userPoint
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         icon = createUserDotDrawable(context, tealArgb)
                         infoWindow = null
@@ -398,6 +417,60 @@ fun MapPickerScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick jump chips for saved quiet zones
+            if (zones.isNotEmpty() && searchState.suggestions.isEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    zones.forEach { zone ->
+                        val isLive = zone.isEnabled && zone.isCurrentlyInside
+                        val dotColor = when {
+                            isLive -> MaterialTheme.colorScheme.secondary
+                            zone.isEnabled -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onJumpToZone(zone) }
+                                .testTag("map_jump_chip_${zone.id}"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isLive) MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f)
+                                else MaterialTheme.colorScheme.outline
+                            ),
+                            shadowElevation = 2.dp
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                )
+                                Text(
+                                    text = zone.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }

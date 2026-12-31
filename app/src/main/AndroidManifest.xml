@@ -79,6 +79,12 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- Handles Snooze 30m and Turn Off buttons on zone arrival notifications -->
+        <receiver
+            android:name=".system.NotificationActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <!-- Re-registers saved geofences after reboot or app update -->
         <receiver
             android:name=".system.BootRestoreReceiver"
@@ -89,6 +95,18 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Notification shade Quick Settings tile to toggle/resume QuietZone -->
+        <service
+            android:name=".system.QuietZoneTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_quietzone_zen"
+            android:label="@string/qs_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

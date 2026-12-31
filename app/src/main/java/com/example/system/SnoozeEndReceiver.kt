@@ -39,6 +39,13 @@ class SnoozeEndReceiver : BroadcastReceiver() {
                             )
                         }
                     }
+                    is DndReconcileResult.Error -> {
+                        app.repository.logEvent(
+                            zoneName = "Quick Snooze",
+                            eventType = ZoneEventType.ERROR,
+                            detail = "Could not resume DND: ${result.message}"
+                        )
+                    }
                     else -> Unit
                 }
             } finally {

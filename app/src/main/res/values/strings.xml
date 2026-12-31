@@ -82,4 +82,7 @@
     <!-- Notification Channel -->
     <string name="channel_transitions_name">Zone Transitions</string>
     <string name="channel_transitions_desc">Subtle alerts when QuietZone switches Do Not Disturb on or off.</string>
+
+    <!-- Quick Settings Tile -->
+    <string name="qs_tile_label">QuietZone</string>
 </resources>

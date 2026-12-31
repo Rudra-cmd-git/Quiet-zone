@@ -24,16 +24,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -51,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.AppPreferences
 import com.example.data.AppThemeMode
+import com.example.data.DndDiagnosticsSnapshot
 import com.example.data.DndLevel
 import com.example.data.PermissionSnapshot
 import com.example.ui.components.formatRadius
@@ -60,6 +66,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     preferences: AppPreferences,
     permissions: PermissionSnapshot,
+    dndDiagnostics: DndDiagnosticsSnapshot,
     isSyncing: Boolean,
     onTogglePaused: (Boolean) -> Unit,
     onToggleNotifications: (Boolean) -> Unit,
@@ -69,6 +76,10 @@ fun SettingsScreen(
     onExitGraceChange: (Int) -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onResyncGeofences: () -> Unit,
+    onRunDndSelfTest: () -> Unit,
+    onRefreshDiagnostics: () -> Unit,
+    onExportZones: () -> Unit,
+    onImportZones: () -> Unit,
     onRequestForegroundLocation: () -> Unit,
     onRequestBackgroundLocation: () -> Unit,
     onOpenDndSettings: () -> Unit,
@@ -371,6 +382,20 @@ fun SettingsScreen(
                 }
             }
 
+            // DND Diagnostics & Self-Test
+            item {
+                SectionHeader("DND Diagnostics")
+            }
+            item {
+                DndDiagnosticsCard(
+                    diagnostics = dndDiagnostics,
+                    batteryUnrestricted = permissions.batteryUnrestricted,
+                    onRunTest = onRunDndSelfTest,
+                    onRefresh = onRefreshDiagnostics,
+                    onOpenBatterySettings = onOpenBatterySettings
+                )
+            }
+
             // Defaults section
             item {
                 SectionHeader(stringResource(R.string.settings_defaults_header))
@@ -456,6 +481,82 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Local JSON Backup & Restore
+            item {
+                SectionHeader("Backup & Restore")
+            }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_backup_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column {
+                            Text(
+                                text = "Local zone backup",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Export or restore saved zones as a private JSON file on your device",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = onExportZones,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_export_zones_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Upload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Export", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onImportZones,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("settings_import_zones_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Import", maxLines = 1)
                             }
                         }
                     }
@@ -605,3 +706,211 @@ private fun PermissionItemRow(
         }
     }
 }
+
+@Composable
+private fun DndDiagnosticsCard(
+    diagnostics: DndDiagnosticsSnapshot,
+    batteryUnrestricted: Boolean,
+    onRunTest: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenBatterySettings: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 1.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_dnd_diagnostics_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "System DND Health",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Verify Android allows QuietZone to toggle Do Not Disturb",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                androidx.compose.material3.IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.testTag("settings_diagnostics_refresh")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh DND diagnostics",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DiagnosticRow(
+                    label = "Current Android DND",
+                    value = diagnostics.currentFilterLabel,
+                    highlightColor = MaterialTheme.colorScheme.primary
+                )
+                DiagnosticRow(
+                    label = "Policy access",
+                    value = if (diagnostics.policyAccessGranted) "Granted" else "Missing",
+                    highlightColor = if (diagnostics.policyAccessGranted) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.tertiary
+                    }
+                )
+                DiagnosticRow(
+                    label = "System DND rules",
+                    value = "${diagnostics.enabledRulesCount}/${diagnostics.registeredRulesCount} active",
+                    highlightColor = MaterialTheme.colorScheme.onSurface
+                )
+                if (diagnostics.activatedDirectly) {
+                    DiagnosticRow(
+                        label = "Active method",
+                        value = "Direct DND fallback",
+                        highlightColor = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+
+            diagnostics.lastTestResult?.let { message ->
+                val passed = diagnostics.lastTestSucceeded == true
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (passed) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (passed) {
+                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                        } else {
+                            MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("settings_dnd_test_result")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (passed) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = if (passed) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (passed) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            }
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = onRunTest,
+                enabled = !diagnostics.isTesting,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("settings_test_dnd_button")
+            ) {
+                if (diagnostics.isTesting) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (diagnostics.isTesting) "Testing DND…" else "Test DND toggle")
+            }
+
+            if (!batteryUnrestricted) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenBatterySettings)
+                        .testTag("settings_battery_tip")
+                ) {
+                    Text(
+                        text = "Tip: Set battery usage to Unrestricted so OEM power saving doesn't delay zone triggers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticRow(
+    label: String,
+    value: String,
+    highlightColor: androidx.compose.ui.graphics.Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelLarge,
+            color = highlightColor
+        )
+    }
+}
+

@@ -38,6 +38,13 @@ class ScheduleBoundaryReceiver : BroadcastReceiver() {
                             detail = "Scheduled quiet hours ended"
                         )
                     }
+                    is DndReconcileResult.Error -> {
+                        app.repository.logEvent(
+                            zoneName = "Schedule",
+                            eventType = ZoneEventType.ERROR,
+                            detail = "Could not update DND on schedule change: ${result.message}"
+                        )
+                    }
                     else -> Unit
                 }
             } finally {

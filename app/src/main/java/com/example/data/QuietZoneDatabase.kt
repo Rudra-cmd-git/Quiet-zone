@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [QuietZoneEntity::class, ZoneEventEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class QuietZoneDatabase : RoomDatabase() {
@@ -29,6 +29,13 @@ abstract class QuietZoneDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE quiet_zones ADD COLUMN muteMediaVolume INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE quiet_zones ADD COLUMN vibrateMode INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): QuietZoneDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -36,7 +43,7 @@ abstract class QuietZoneDatabase : RoomDatabase() {
                     QuietZoneDatabase::class.java,
                     "quiet_zone.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

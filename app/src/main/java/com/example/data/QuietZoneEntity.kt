@@ -23,7 +23,9 @@ data class QuietZoneEntity(
     val scheduleEnabled: Boolean = false,
     val activeDaysMask: Int = ALL_DAYS_MASK,
     val startMinutes: Int = DEFAULT_START_MINUTES,
-    val endMinutes: Int = DEFAULT_END_MINUTES
+    val endMinutes: Int = DEFAULT_END_MINUTES,
+    val muteMediaVolume: Boolean = false,
+    val vibrateMode: Boolean = false
 ) {
     fun dndLevelEnum(): DndLevel =
         runCatching { DndLevel.valueOf(dndLevel) }.getOrDefault(DndLevel.PRIORITY_ONLY)

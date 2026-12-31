@@ -29,6 +29,9 @@ class PreferencesRepository(private val context: Context) {
         val EXIT_GRACE_SECONDS = intPreferencesKey("exit_grace_seconds")
         val SNOOZE_UNTIL_MILLIS = longPreferencesKey("snooze_until_millis")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DND_ACTIVATED_DIRECTLY = booleanPreferencesKey("dnd_activated_directly")
+        val SAVED_MEDIA_VOLUME = intPreferencesKey("saved_media_volume")
+        val SAVED_RINGER_MODE = intPreferencesKey("saved_ringer_mode")
     }
 
     val preferences: Flow<AppPreferences> = context.quietZoneDataStore.data.map { prefs ->
@@ -85,5 +88,26 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.quietZoneDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun isDndActivatedDirectly(): Boolean =
+        context.quietZoneDataStore.data.first()[Keys.DND_ACTIVATED_DIRECTLY] ?: false
+
+    suspend fun setDndActivatedDirectly(active: Boolean) {
+        context.quietZoneDataStore.edit { it[Keys.DND_ACTIVATED_DIRECTLY] = active }
+    }
+
+    suspend fun savedMediaVolume(): Int =
+        context.quietZoneDataStore.data.first()[Keys.SAVED_MEDIA_VOLUME] ?: -1
+
+    suspend fun setSavedMediaVolume(volume: Int) {
+        context.quietZoneDataStore.edit { it[Keys.SAVED_MEDIA_VOLUME] = volume }
+    }
+
+    suspend fun savedRingerMode(): Int =
+        context.quietZoneDataStore.data.first()[Keys.SAVED_RINGER_MODE] ?: -1
+
+    suspend fun setSavedRingerMode(mode: Int) {
+        context.quietZoneDataStore.edit { it[Keys.SAVED_RINGER_MODE] = mode }
     }
 }

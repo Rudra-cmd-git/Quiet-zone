@@ -82,6 +82,13 @@ class ExitGraceReceiver : BroadcastReceiver() {
                             detail = "Switched to overlapping zone (${result.zone.dndLevelEnum().title})"
                         )
                     }
+                    is DndReconcileResult.Error -> {
+                        app.repository.logEvent(
+                            zoneName = "Do Not Disturb",
+                            eventType = ZoneEventType.ERROR,
+                            detail = "Could not update DND on exit: ${result.message}"
+                        )
+                    }
                     else -> Unit
                 }
             } finally {

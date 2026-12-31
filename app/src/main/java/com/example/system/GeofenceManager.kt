@@ -163,11 +163,13 @@ class GeofenceManager(private val context: Context) {
             .setExpirationDuration(Geofence.NEVER_EXPIRE)
             .setTransitionTypes(transitionTypes)
             .setLoiteringDelay(safeDwellMs)
+            .setNotificationResponsiveness(NOTIFICATION_RESPONSIVENESS_MS)
             .build()
     }
 
     companion object {
         private const val GEOFENCE_REQ_CODE = 7021
+        private const val NOTIFICATION_RESPONSIVENESS_MS = 5_000
         const val DRIFT_HYSTERESIS_METERS = 15f
 
         fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Float {

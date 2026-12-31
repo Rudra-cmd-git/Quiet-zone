@@ -46,7 +46,7 @@ class QuietZoneApplication : Application() {
         preferencesRepository = PreferencesRepository(this)
         placeSearchRepository = PlaceSearchRepository(this)
         automationScheduler = AutomationScheduler(this)
-        dndController = DndController(this, repository, automationScheduler)
+        dndController = DndController(this, repository, preferencesRepository, automationScheduler)
         geofenceManager = GeofenceManager(this)
         notificationHelper = NotificationHelper(this)
         notificationHelper.ensureChannel()

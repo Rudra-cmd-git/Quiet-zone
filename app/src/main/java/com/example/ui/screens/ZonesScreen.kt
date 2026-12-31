@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,8 +28,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BedtimeOff
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LightMode
@@ -35,6 +40,8 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,6 +51,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -69,10 +78,13 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.AppPreferences
+import com.example.data.DndLevel
+import com.example.data.GeoCoordinate
 import com.example.data.PermissionSnapshot
 import com.example.data.QuietZoneEntity
 import com.example.data.ZoneEventEntity
 import com.example.data.ZoneEventType
+import com.example.system.GeofenceManager
 import com.example.ui.components.DndLevelChip
 import com.example.ui.components.PulsingStatusHalo
 import com.example.ui.components.formatRadius
@@ -81,6 +93,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun ZonesScreen(
@@ -88,6 +101,7 @@ fun ZonesScreen(
     recentEvents: List<ZoneEventEntity>,
     preferences: AppPreferences,
     permissions: PermissionSnapshot,
+    userLocation: GeoCoordinate?,
     isDarkTheme: Boolean,
     isCheckingLocation: Boolean,
     onToggleTheme: () -> Unit,
@@ -104,6 +118,37 @@ fun ZonesScreen(
 ) {
     var pendingDelete by remember { mutableStateOf<QuietZoneEntity?>(null) }
     var showSnoozeOptions by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var sortByNearest by remember { mutableStateOf(true) }
+
+    val zoneDistances = remember(zones, userLocation) {
+        if (userLocation == null) emptyMap()
+        else zones.associate { zone ->
+            zone.id to GeofenceManager.distanceMeters(
+                userLocation.latitude,
+                userLocation.longitude,
+                zone.latitude,
+                zone.longitude
+            ).roundToInt()
+        }
+    }
+
+    val displayedZones = remember(zones, searchQuery, sortByNearest, zoneDistances) {
+        val trimmed = searchQuery.trim()
+        val filtered = if (trimmed.isEmpty()) {
+            zones
+        } else {
+            zones.filter {
+                it.name.contains(trimmed, ignoreCase = true) ||
+                    it.address.contains(trimmed, ignoreCase = true)
+            }
+        }
+        if (sortByNearest && zoneDistances.isNotEmpty()) {
+            filtered.sortedBy { zoneDistances[it.id] ?: Int.MAX_VALUE }
+        } else {
+            filtered
+        }
+    }
 
     val now = System.currentTimeMillis()
     val isSnoozed = preferences.isSnoozed(now)
@@ -336,15 +381,144 @@ fun ZonesScreen(
                     }
                 }
 
-                items(items = zones, key = { it.id }) { zone ->
-                    QuietZoneCard(
-                        zone = zone,
-                        isAutomationPaused = preferences.isAutomationPaused,
-                        isSnoozed = isSnoozed,
-                        onToggle = { enabled -> onToggleZone(zone, enabled) },
-                        onClick = { onEditZone(zone) },
-                        onDeleteClick = { pendingDelete = zone }
-                    )
+                // Search bar & nearest sort toggle
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = {
+                                Text(
+                                    text = "Search zones…",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "Search zones",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Clear search",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("zones_search_input")
+                        )
+
+                        Surface(
+                            modifier = Modifier
+                                .height(56.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { sortByNearest = !sortByNearest }
+                                .testTag("zones_sort_toggle"),
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (sortByNearest && zoneDistances.isNotEmpty()) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                if (sortByNearest && zoneDistances.isNotEmpty()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                }
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = "Toggle sort order",
+                                    tint = if (sortByNearest && zoneDistances.isNotEmpty()) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (sortByNearest && zoneDistances.isNotEmpty()) "Nearest" else "Saved",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (sortByNearest && zoneDistances.isNotEmpty()) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (displayedZones.isEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "No matching quiet zones",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                TextButton(onClick = { searchQuery = "" }) {
+                                    Text("Clear search")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(items = displayedZones, key = { it.id }) { zone ->
+                        QuietZoneCard(
+                            zone = zone,
+                            distanceMeters = zoneDistances[zone.id],
+                            isAutomationPaused = preferences.isAutomationPaused,
+                            isSnoozed = isSnoozed,
+                            onToggle = { enabled -> onToggleZone(zone, enabled) },
+                            onClick = { onEditZone(zone) },
+                            onDeleteClick = { pendingDelete = zone }
+                        )
+                    }
                 }
             }
         }
@@ -671,9 +845,11 @@ private fun StatusHeroCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuietZoneCard(
     zone: QuietZoneEntity,
+    distanceMeters: Int?,
     isAutomationPaused: Boolean,
     isSnoozed: Boolean,
     onToggle: (Boolean) -> Unit,
@@ -797,10 +973,10 @@ private fun QuietZoneCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                FlowRow(
                     modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     DndLevelChip(level = zone.dndLevelEnum(), isActive = isLive)
                     Surface(
@@ -813,6 +989,101 @@ private fun QuietZoneCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
+                    }
+                    if (distanceMeters != null) {
+                        val isWithinRadius = distanceMeters <= zone.radiusMeters
+                        val distText = if (isWithinRadius) {
+                            "Inside · ${formatRadius(distanceMeters)}"
+                        } else {
+                            "${formatRadius(distanceMeters)} away"
+                        }
+                        Surface(
+                            color = if (isWithinRadius) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.testTag("zone_distance_${zone.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = null,
+                                    tint = if (isWithinRadius) {
+                                        MaterialTheme.colorScheme.secondary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = distText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isWithinRadius) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    if (zone.muteMediaVolume) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
+                                    contentDescription = "Media muted",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "Media off",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                    if (zone.vibrateMode && zone.dndLevelEnum() == DndLevel.PRIORITY_ONLY) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Vibration,
+                                    contentDescription = "Vibrate mode",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "Vibrate",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                     if (zone.scheduleEnabled) {
                         Surface(

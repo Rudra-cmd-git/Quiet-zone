@@ -125,8 +125,10 @@ fun QuietZoneApp(
     val searchState by viewModel.mapSearch.collectAsStateWithLifecycle()
     val cameraTarget by viewModel.mapCameraTarget.collectAsStateWithLifecycle()
     val userLocation by viewModel.userLocation.collectAsStateWithLifecycle()
+    val userLocationAccuracyMeters by viewModel.userLocationAccuracyMeters.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val isCheckingLocation by viewModel.isCheckingLocation.collectAsStateWithLifecycle()
+    val dndDiagnostics by viewModel.dndDiagnostics.collectAsStateWithLifecycle()
 
     // Refresh permissions whenever user returns from system settings
     DisposableEffect(lifecycleOwner) {
@@ -210,6 +212,18 @@ fun QuietZoneApp(
         } else {
             runCatching { context.startActivity(PermissionHelper.appDetailsSettingsIntent(context)) }
         }
+    }
+
+    val exportZonesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        uri?.let(viewModel::exportZonesToUri)
+    }
+
+    val importZonesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let(viewModel::importZonesFromUri)
     }
 
     if (!preferencesLoaded) {
@@ -343,6 +357,7 @@ fun QuietZoneApp(
                             recentEvents = events,
                             preferences = preferences,
                             permissions = permissions,
+                            userLocation = userLocation,
                             isDarkTheme = isDarkTheme,
                             isCheckingLocation = isCheckingLocation,
                             onToggleTheme = { viewModel.toggleLightDarkTheme(isDarkTheme) },
@@ -370,10 +385,12 @@ fun QuietZoneApp(
                             permissions = permissions,
                             cameraTarget = cameraTarget,
                             userLocation = userLocation,
+                            userLocationAccuracyMeters = userLocationAccuracyMeters,
                             isDarkTheme = isDarkTheme,
                             onCameraTargetConsumed = viewModel::consumeCameraTarget,
                             onMapTap = { latLng -> viewModel.openNewZoneEditor(latLng) },
                             onZoneMarkerTap = { zone -> viewModel.openEditZoneEditor(zone) },
+                            onJumpToZone = { zone -> viewModel.focusZoneOnMap(zone) },
                             onSearchQueryChange = viewModel::onSearchQueryChanged,
                             onClearSearch = viewModel::clearSearch,
                             onSuggestionSelected = viewModel::selectSearchSuggestion,
@@ -385,6 +402,7 @@ fun QuietZoneApp(
                     composable(AppDestination.ACTIVITY.route) {
                         ActivityScreen(
                             events = events,
+                            zones = zones,
                             onClearHistory = viewModel::clearActivityHistory
                         )
                     }
@@ -393,6 +411,7 @@ fun QuietZoneApp(
                         SettingsScreen(
                             preferences = preferences,
                             permissions = permissions,
+                            dndDiagnostics = dndDiagnostics,
                             isSyncing = isSyncing,
                             onTogglePaused = viewModel::setAutomationPaused,
                             onToggleNotifications = viewModel::setShowTransitionNotifications,
@@ -402,6 +421,10 @@ fun QuietZoneApp(
                             onExitGraceChange = viewModel::setExitGraceSeconds,
                             onThemeModeChange = viewModel::setThemeMode,
                             onResyncGeofences = viewModel::resyncAllGeofences,
+                            onRunDndSelfTest = viewModel::runDndSelfTest,
+                            onRefreshDiagnostics = viewModel::refreshDndDiagnostics,
+                            onExportZones = { exportZonesLauncher.launch("quietzone_backup.json") },
+                            onImportZones = { importZonesLauncher.launch(arrayOf("application/json", "*/*")) },
                             onRequestForegroundLocation = requestForegroundAction,
                             onRequestBackgroundLocation = requestBackgroundAction,
                             onOpenDndSettings = {

@@ -1,16 +1,19 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.QuietZoneApplication
 import com.example.data.AppPreferences
 import com.example.data.AppThemeMode
+import com.example.data.DndDiagnosticsSnapshot
 import com.example.data.DndLevel
 import com.example.data.GeoCoordinate
 import com.example.data.PermissionSnapshot
 import com.example.data.PlaceSuggestion
 import com.example.data.QuietZoneEntity
+import com.example.data.ZoneBackupManager
 import com.example.data.ZoneEventEntity
 import com.example.data.ZoneEventType
 import com.example.data.ZoneIconType
@@ -18,8 +21,10 @@ import com.example.system.DndReconcileResult
 import com.example.system.GeofenceManager
 import com.example.system.GeofenceSyncResult
 import com.example.system.PermissionHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -57,6 +62,8 @@ data class ZoneEditorDraft(
     val activeDaysMask: Int = QuietZoneEntity.ALL_DAYS_MASK,
     val startMinutes: Int = QuietZoneEntity.DEFAULT_START_MINUTES,
     val endMinutes: Int = QuietZoneEntity.DEFAULT_END_MINUTES,
+    val muteMediaVolume: Boolean = false,
+    val vibrateMode: Boolean = false,
     val isResolvingAddress: Boolean = false,
     val nameError: String? = null
 ) {
@@ -106,11 +113,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _userLocation = MutableStateFlow<GeoCoordinate?>(null)
     val userLocation: StateFlow<GeoCoordinate?> = _userLocation.asStateFlow()
 
+    private val _userLocationAccuracyMeters = MutableStateFlow<Float?>(null)
+    val userLocationAccuracyMeters: StateFlow<Float?> = _userLocationAccuracyMeters.asStateFlow()
+
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
     private val _isCheckingLocation = MutableStateFlow(false)
     val isCheckingLocation: StateFlow<Boolean> = _isCheckingLocation.asStateFlow()
+
+    private val _dndDiagnostics = MutableStateFlow(DndDiagnosticsSnapshot())
+    val dndDiagnostics: StateFlow<DndDiagnosticsSnapshot> = _dndDiagnostics.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -137,6 +150,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prefsRepository.setSnoozeUntilMillis(0L)
                 dndController.reconcileActiveZones(prefs.isAutomationPaused, 0L)
             }
+            refreshDndDiagnosticsInternal()
+        }
+    }
+
+    fun refreshDndDiagnostics() {
+        viewModelScope.launch { refreshDndDiagnosticsInternal() }
+    }
+
+    private suspend fun refreshDndDiagnosticsInternal() {
+        val current = _dndDiagnostics.value
+        val fresh = dndController.diagnosticsSnapshot()
+        _dndDiagnostics.value = fresh.copy(
+            isTesting = current.isTesting,
+            lastTestResult = current.lastTestResult,
+            lastTestSucceeded = current.lastTestSucceeded
+        )
+    }
+
+    fun runDndSelfTest() {
+        viewModelScope.launch {
+            if (_dndDiagnostics.value.isTesting) return@launch
+            _dndDiagnostics.update { it.copy(isTesting = true) }
+            val (passed, message) = dndController.runSelfTest()
+            val fresh = dndController.diagnosticsSnapshot()
+            _dndDiagnostics.value = fresh.copy(
+                isTesting = false,
+                lastTestResult = message,
+                lastTestSucceeded = passed
+            )
+            repository.logEvent(
+                zoneName = "DND Self-Test",
+                eventType = if (passed) ZoneEventType.LOCATION_CHECK else ZoneEventType.ERROR,
+                detail = message
+            )
+            _messages.emit(message)
         }
     }
 
@@ -145,6 +193,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val location = geofenceManager.fetchCurrentLocation() ?: return@launch
             val coord = GeoCoordinate(location.latitude, location.longitude)
             _userLocation.value = coord
+            _userLocationAccuracyMeters.value = if (location.hasAccuracy()) location.accuracy else null
             if (moveCamera || _mapCameraTarget.value == null) {
                 _mapCameraTarget.value = coord to 15.5f
             }
@@ -216,7 +265,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             scheduleEnabled = zone.scheduleEnabled,
             activeDaysMask = zone.activeDaysMask,
             startMinutes = zone.startMinutes,
-            endMinutes = zone.endMinutes
+            endMinutes = zone.endMinutes,
+            muteMediaVolume = zone.muteMediaVolume,
+            vibrateMode = zone.vibrateMode
         )
         _mapCameraTarget.value = GeoCoordinate(zone.latitude, zone.longitude) to 16f
     }
@@ -255,7 +306,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 scheduleEnabled = draft.scheduleEnabled,
                 activeDaysMask = if (draft.activeDaysMask == 0) QuietZoneEntity.ALL_DAYS_MASK else draft.activeDaysMask,
                 startMinutes = draft.startMinutes,
-                endMinutes = draft.endMinutes
+                endMinutes = draft.endMinutes,
+                muteMediaVolume = draft.muteMediaVolume,
+                vibrateMode = draft.vibrateMode
             )
             val savedId = repository.saveZone(entity)
             val savedZone = repository.getZoneById(savedId) ?: entity.copy(id = savedId)
@@ -272,7 +325,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 "Saved \"$cleanName\" (paused)"
             } else {
                 when (val result = geofenceManager.registerZone(updatedZone, prefs.dwellDelaySeconds)) {
-                    is GeofenceSyncResult.Success -> "Saved \"$cleanName\" and activated geofence"
+                    is GeofenceSyncResult.Success -> {
+                        if (!dndController.hasPolicyAccess()) {
+                            "Saved \"$cleanName\". Grant Do Not Disturb access in Settings."
+                        } else if (prefs.dwellDelaySeconds > 0) {
+                            "Saved \"$cleanName\" · DND turns on after ${prefs.dwellDelaySeconds}s inside"
+                        } else {
+                            "Saved \"$cleanName\" and activated geofence"
+                        }
+                    }
                     is GeofenceSyncResult.MissingPermission -> "Saved \"$cleanName\". Grant Location to activate."
                     is GeofenceSyncResult.Failure -> "Saved \"$cleanName\", but geofence failed: ${result.message}"
                 }
@@ -353,6 +414,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 _userLocation.value = GeoCoordinate(location.latitude, location.longitude)
+                _userLocationAccuracyMeters.value = if (location.hasAccuracy()) location.accuracy else null
 
                 val allZones = repository.getAllZones()
                 val enabledZones = allZones.filter { it.isEnabled }
@@ -386,12 +448,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     else -> {
                         val (nearest, dist) = insideMatches.minBy { it.second }
                         when (result) {
-                            is DndReconcileResult.Active ->
-                                "Inside ${nearest.name} ($dist m) · ${result.zone.dndLevelEnum().shortLabel} on"
+                            is DndReconcileResult.Active -> {
+                                val modeNote = if (result.usedDirectFallback) " (direct)" else ""
+                                "Inside ${nearest.name} ($dist m) · ${result.zone.dndLevelEnum().shortLabel} on$modeNote"
+                            }
                             is DndReconcileResult.Snoozed ->
                                 "Inside ${nearest.name} ($dist m) · DND snoozed"
                             is DndReconcileResult.MissingPermission ->
                                 "Inside ${nearest.name} ($dist m) · Grant DND access"
+                            is DndReconcileResult.Error ->
+                                "Inside ${nearest.name} ($dist m) · DND failed: ${result.message}"
                             is DndReconcileResult.Inactive ->
                                 if (prefs.isAutomationPaused) {
                                     "Inside ${nearest.name} ($dist m) · Automation paused"
@@ -445,6 +511,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         detail = "Snooze canceled · ${result.zone.dndLevelEnum().title} resumed"
                     )
                     _messages.emit("Resumed ${result.zone.dndLevelEnum().shortLabel} for \"${result.zone.name}\"")
+                }
+                is DndReconcileResult.Error -> {
+                    repository.logEvent(
+                        zoneName = "Quick Snooze",
+                        eventType = ZoneEventType.ERROR,
+                        detail = "Could not resume DND: ${result.message}"
+                    )
+                    _messages.emit("Could not resume DND: ${result.message}")
                 }
                 else -> _messages.emit("Snooze cleared")
             }
@@ -596,6 +670,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _messages.emit("Sync error: ${result.message}")
                 }
                 dndController.reconcileActiveZones(prefs.isAutomationPaused, prefs.snoozeUntilMillis)
+                refreshDndDiagnosticsInternal()
             } finally {
                 _isSyncing.value = false
             }
@@ -606,6 +681,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.clearEvents()
             _messages.emit("Activity history cleared")
+        }
+    }
+
+    fun exportZonesToUri(uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val allZones = repository.getAllZones()
+                    val json = ZoneBackupManager.exportToJson(allZones)
+                    app.contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open file for writing")
+                    allZones.size
+                }
+            }
+            result.onSuccess { count ->
+                repository.logEvent(
+                    zoneName = "Backup",
+                    eventType = ZoneEventType.GEOFENCES_SYNCED,
+                    detail = "Exported $count quiet zone(s) to JSON backup"
+                )
+                _messages.emit("Exported $count quiet zone(s)")
+            }.onFailure { exc ->
+                _messages.emit("Export failed: ${exc.localizedMessage ?: "unknown error"}")
+            }
+        }
+    }
+
+    fun importZonesFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val parsedResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val raw = app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Could not read selected file")
+                    val existing = repository.getAllZones()
+                    ZoneBackupManager.parseFromJson(raw, existing).getOrThrow()
+                }
+            }
+
+            parsedResult.onSuccess { imported ->
+                val prefs = prefsRepository.current()
+                for (zone in imported.importedZones) {
+                    val id = repository.saveZone(zone)
+                    val saved = repository.getZoneById(id) ?: zone.copy(id = id)
+                    dndController.ensureRuleForZone(saved)
+                }
+                val allZones = repository.getAllZones()
+                if (!prefs.isAutomationPaused && allZones.any { it.isEnabled }) {
+                    geofenceManager.syncAll(allZones, isPaused = false, prefs.dwellDelaySeconds)
+                }
+                dndController.reconcileActiveZones(prefs.isAutomationPaused, prefs.snoozeUntilMillis)
+                refreshDndDiagnosticsInternal()
+
+                val summary = buildString {
+                    append("Imported ${imported.importedZones.size} zone(s)")
+                    if (imported.skippedDuplicates > 0) append(" · ${imported.skippedDuplicates} duplicate(s) skipped")
+                    if (imported.skippedInvalid > 0) append(" · ${imported.skippedInvalid} invalid skipped")
+                }
+                repository.logEvent(
+                    zoneName = "Backup",
+                    eventType = ZoneEventType.GEOFENCES_SYNCED,
+                    detail = summary
+                )
+                _messages.emit(summary)
+            }.onFailure { exc ->
+                _messages.emit("Import failed: ${exc.localizedMessage ?: "invalid backup file"}")
+            }
         }
     }
 

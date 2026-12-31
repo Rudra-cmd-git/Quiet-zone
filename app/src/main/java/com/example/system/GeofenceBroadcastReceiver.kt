@@ -96,17 +96,20 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
 
                 when (val result = app.dndController.reconcileActiveZones(prefs.isAutomationPaused, prefs.snoozeUntilMillis)) {
                     is DndReconcileResult.Active -> {
+                        val suffix = if (result.usedDirectFallback) " (direct DND)" else ""
                         app.repository.logEvent(
                             zoneId = result.zone.id,
                             zoneName = result.zone.name,
                             eventType = ZoneEventType.DND_ENABLED,
-                            detail = "${result.zone.dndLevelEnum().title} enabled"
+                            detail = "${result.zone.dndLevelEnum().title} enabled$suffix"
                         )
                         if (prefs.showTransitionNotifications && result.zone.notifyOnTransition && isArrival) {
+                            val mediaNote = if (result.zone.muteMediaVolume) " Media muted." else ""
                             app.notificationHelper.postTransition(
-                                result.zone.id,
-                                "QuietZone active: ${result.zone.name}",
-                                "Switched Do Not Disturb to ${result.zone.dndLevelEnum().title}."
+                                zoneId = result.zone.id,
+                                title = "QuietZone active: ${result.zone.name}",
+                                message = "Switched Do Not Disturb to ${result.zone.dndLevelEnum().title}.$mediaNote",
+                                includeActiveActions = true
                             )
                         }
                     }
@@ -131,6 +134,13 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
                             zoneName = "Do Not Disturb",
                             eventType = ZoneEventType.ERROR,
                             detail = "DND policy access not granted"
+                        )
+                    }
+                    is DndReconcileResult.Error -> {
+                        app.repository.logEvent(
+                            zoneName = "Do Not Disturb",
+                            eventType = ZoneEventType.ERROR,
+                            detail = "Could not toggle DND: ${result.message}"
                         )
                     }
                 }

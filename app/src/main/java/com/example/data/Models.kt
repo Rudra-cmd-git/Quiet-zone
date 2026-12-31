@@ -90,3 +90,15 @@ data class PlaceSuggestion(
     val latitude: Double,
     val longitude: Double
 )
+
+data class DndDiagnosticsSnapshot(
+    val policyAccessGranted: Boolean = false,
+    val currentFilterLabel: String = "Unknown",
+    val registeredRulesCount: Int = 0,
+    val enabledRulesCount: Int = 0,
+    val activatedDirectly: Boolean = false,
+    val isTesting: Boolean = false,
+    val lastTestResult: String? = null,
+    val lastTestSucceeded: Boolean? = null
+)
+

@@ -21,11 +21,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +67,7 @@ import com.example.R
 import com.example.data.DndLevel
 import com.example.data.QuietZoneEntity
 import com.example.data.ZoneIconType
+import com.example.data.defaultZonePresets
 import com.example.ui.ZoneEditorDraft
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -149,6 +152,73 @@ fun ZoneEditorSheet(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close editor"
                     )
+                }
+            }
+
+            // One-tap zone presets
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Quick presets",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val presetNames = remember { defaultZonePresets.map { it.defaultName }.toSet() }
+                    defaultZonePresets.forEach { preset ->
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onUpdateDraft { current ->
+                                        val keepName = current.name.isNotBlank() &&
+                                            current.name !in presetNames
+                                        current.copy(
+                                            name = if (keepName) current.name else preset.defaultName,
+                                            nameError = null,
+                                            iconType = preset.iconType,
+                                            radiusMeters = preset.radiusMeters,
+                                            dndLevel = preset.dndLevel,
+                                            scheduleEnabled = preset.scheduleEnabled,
+                                            activeDaysMask = preset.activeDaysMask,
+                                            startMinutes = preset.startMinutes,
+                                            endMinutes = preset.endMinutes,
+                                            muteMediaVolume = preset.muteMediaVolume,
+                                            vibrateMode = preset.vibrateMode
+                                        )
+                                    }
+                                }
+                                .testTag("editor_preset_${preset.id}"),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = preset.iconType.vectorIcon(),
+                                    contentDescription = preset.label,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = preset.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -304,6 +374,114 @@ fun ZoneEditorSheet(
                             }
                         }
                     }
+                }
+            }
+
+            // Sound & Vibrate controls
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Mute media volume",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = "Auto-mute videos & music inside, restore on exit",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = draft.muteMediaVolume,
+                        onCheckedChange = { checked ->
+                            onUpdateDraft { it.copy(muteMediaVolume = checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.testTag("editor_mute_media_switch")
+                    )
+                }
+
+                val vibrateAllowed = draft.dndLevel == DndLevel.PRIORITY_ONLY
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Vibration,
+                            contentDescription = null,
+                            tint = if (vibrateAllowed) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            },
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Prefer vibrate",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (vibrateAllowed) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                            Text(
+                                text = if (vibrateAllowed) {
+                                    "Switch ringer to vibrate, restore on exit"
+                                } else {
+                                    "Available with Priority Only level"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = draft.vibrateMode && vibrateAllowed,
+                        enabled = vibrateAllowed,
+                        onCheckedChange = { checked ->
+                            onUpdateDraft { it.copy(vibrateMode = checked) }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onSecondary,
+                            checkedTrackColor = MaterialTheme.colorScheme.secondary
+                        ),
+                        modifier = Modifier.testTag("editor_vibrate_switch")
+                    )
                 }
             }
 

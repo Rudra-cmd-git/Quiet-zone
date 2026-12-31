@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Login
@@ -23,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BedtimeOff
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -43,22 +48,79 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.QuietZoneEntity
 import com.example.data.ZoneEventEntity
 import com.example.data.ZoneEventType
 import com.example.ui.components.formatTimestamp
+import java.util.concurrent.TimeUnit
+
+private const val FILTER_ALL = "__all__"
+private const val FILTER_WARNINGS = "__warnings__"
+
+private data class WeeklyQuietStats(
+    val totalQuietMinutes: Long,
+    val totalSwitches: Int,
+    val topZoneName: String?
+)
 
 @Composable
 fun ActivityScreen(
     events: List<ZoneEventEntity>,
+    zones: List<QuietZoneEntity>,
     onClearHistory: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showClearDialog by remember { mutableStateOf(false) }
+    var selectedFilter by remember { mutableStateOf(FILTER_ALL) }
+
+    val weeklyStats = remember(events) { computeWeeklyStats(events) }
+
+    val zoneFilterNames = remember(events, zones) {
+        val fromZones = zones.map { it.name }
+        val fromEvents = events.mapNotNull { event ->
+            val type = event.eventTypeEnum()
+            if (type == ZoneEventType.ENTERED || type == ZoneEventType.EXITED ||
+                type == ZoneEventType.DND_ENABLED || event.zoneId != null
+            ) {
+                event.zoneName
+            } else {
+                null
+            }
+        }
+        (fromZones + fromEvents)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+    }
+
+    val effectiveFilter = remember(selectedFilter, zoneFilterNames) {
+        if (selectedFilter == FILTER_ALL || selectedFilter == FILTER_WARNINGS ||
+            zoneFilterNames.contains(selectedFilter)
+        ) {
+            selectedFilter
+        } else {
+            FILTER_ALL
+        }
+    }
+
+    val warningCount = remember(events) {
+        events.count { it.eventTypeEnum() == ZoneEventType.ERROR }
+    }
+
+    val filteredEvents = remember(events, effectiveFilter) {
+        when (effectiveFilter) {
+            FILTER_ALL -> events
+            FILTER_WARNINGS -> events.filter { it.eventTypeEnum() == ZoneEventType.ERROR }
+            else -> events.filter { it.zoneName == effectiveFilter }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -85,8 +147,13 @@ fun ActivityScreen(
                             style = MaterialTheme.typography.headlineLarge,
                             color = MaterialTheme.colorScheme.onBackground
                         )
+                        val countLabel = if (effectiveFilter == FILTER_ALL) {
+                            "${events.size} recorded event(s)"
+                        } else {
+                            "Showing ${filteredEvents.size} of ${events.size} event(s)"
+                        }
                         Text(
-                            text = "${events.size} recorded event(s)",
+                            text = countLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -108,7 +175,49 @@ fun ActivityScreen(
                 }
             }
 
-            if (events.isEmpty()) {
+            // Weekly quiet-time stats strip
+            item {
+                WeeklyStatsCard(stats = weeklyStats)
+            }
+
+            // Filter chips row
+            if (events.isNotEmpty() || zoneFilterNames.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ActivityFilterChip(
+                            label = "All",
+                            selected = effectiveFilter == FILTER_ALL,
+                            onClick = { selectedFilter = FILTER_ALL },
+                            tag = "activity_filter_all"
+                        )
+                        if (warningCount > 0 || effectiveFilter == FILTER_WARNINGS) {
+                            ActivityFilterChip(
+                                label = "Warnings ($warningCount)",
+                                selected = effectiveFilter == FILTER_WARNINGS,
+                                accentColor = MaterialTheme.colorScheme.tertiary,
+                                onClick = { selectedFilter = FILTER_WARNINGS },
+                                tag = "activity_filter_warnings"
+                            )
+                        }
+                        zoneFilterNames.forEach { zoneName ->
+                            ActivityFilterChip(
+                                label = zoneName,
+                                selected = effectiveFilter == zoneName,
+                                onClick = { selectedFilter = zoneName },
+                                tag = "activity_filter_zone_${zoneName.lowercase().replace(" ", "_")}"
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (filteredEvents.isEmpty()) {
                 item {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
@@ -117,12 +226,12 @@ fun ActivityScreen(
                         shadowElevation = 1.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 12.dp)
+                            .padding(top = 6.dp)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 40.dp),
+                                .padding(horizontal = 24.dp, vertical = 36.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -134,19 +243,31 @@ fun ActivityScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.History,
+                                    imageVector = if (effectiveFilter == FILTER_ALL) {
+                                        Icons.Rounded.History
+                                    } else {
+                                        Icons.Rounded.FilterList
+                                    },
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(28.dp)
                                 )
                             }
                             Text(
-                                text = stringResource(R.string.activity_empty_title),
+                                text = if (effectiveFilter == FILTER_ALL) {
+                                    stringResource(R.string.activity_empty_title)
+                                } else {
+                                    "No events for this filter"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = stringResource(R.string.activity_empty_subtitle),
+                                text = if (effectiveFilter == FILTER_ALL) {
+                                    stringResource(R.string.activity_empty_subtitle)
+                                } else {
+                                    "Select another zone chip or tap All to view full history."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -155,7 +276,7 @@ fun ActivityScreen(
                     }
                 }
             } else {
-                items(items = events, key = { it.id }) { event ->
+                items(items = filteredEvents, key = { it.id }) { event ->
                     ActivityEventRow(event = event)
                 }
             }
@@ -191,6 +312,116 @@ fun ActivityScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun WeeklyStatsCard(stats: WeeklyQuietStats) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("activity_weekly_stats"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        StatMetricTile(
+            label = "Quiet (7d)",
+            value = formatQuietDuration(stats.totalQuietMinutes),
+            dotColor = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.weight(1f)
+        )
+        StatMetricTile(
+            label = "Switches",
+            value = "${stats.totalSwitches}",
+            dotColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f)
+        )
+        StatMetricTile(
+            label = "Top zone",
+            value = stats.topZoneName ?: "—",
+            dotColor = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.weight(1.25f)
+        )
+    }
+}
+
+@Composable
+private fun StatMetricTile(
+    label: String,
+    value: String,
+    dotColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 1.dp
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActivityFilterChip(
+    label: String,
+    selected: Boolean,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    onClick: () -> Unit,
+    tag: String
+) {
+    Surface(
+        modifier = Modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) accentColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) accentColor else MaterialTheme.colorScheme.outline
+        )
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -255,5 +486,73 @@ private fun ActivityEventRow(event: ZoneEventEntity) {
                 )
             }
         }
+    }
+}
+
+private fun computeWeeklyStats(events: List<ZoneEventEntity>): WeeklyQuietStats {
+    val now = System.currentTimeMillis()
+    val weekStart = now - TimeUnit.DAYS.toMillis(7)
+    val recent = events.filter { it.timestamp >= weekStart }.sortedBy { it.timestamp }
+
+    var totalQuietMs = 0L
+    var activeStartMillis: Long? = null
+    var activeZoneName: String? = null
+    val durationByZone = mutableMapOf<String, Long>()
+    val switchesByZone = mutableMapOf<String, Int>()
+    var totalSwitches = 0
+
+    for (event in recent) {
+        when (event.eventTypeEnum()) {
+            ZoneEventType.DND_ENABLED -> {
+                totalSwitches++
+                switchesByZone[event.zoneName] = (switchesByZone[event.zoneName] ?: 0) + 1
+                if (activeStartMillis != null && activeZoneName != null) {
+                    val elapsed = (event.timestamp - activeStartMillis).coerceAtLeast(0L)
+                    totalQuietMs += elapsed
+                    durationByZone[activeZoneName] = (durationByZone[activeZoneName] ?: 0L) + elapsed
+                }
+                activeStartMillis = event.timestamp
+                activeZoneName = event.zoneName
+            }
+            ZoneEventType.DND_DISABLED, ZoneEventType.SNOOZED -> {
+                if (event.eventTypeEnum() == ZoneEventType.DND_DISABLED) {
+                    totalSwitches++
+                }
+                if (activeStartMillis != null && activeZoneName != null) {
+                    val elapsed = (event.timestamp - activeStartMillis).coerceAtLeast(0L)
+                    totalQuietMs += elapsed
+                    durationByZone[activeZoneName] = (durationByZone[activeZoneName] ?: 0L) + elapsed
+                    activeStartMillis = null
+                    activeZoneName = null
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    // If still inside an active DND session, count elapsed time up to now (capped reasonably at 24h)
+    if (activeStartMillis != null && activeZoneName != null) {
+        val elapsed = (now - activeStartMillis).coerceIn(0L, TimeUnit.HOURS.toMillis(24))
+        totalQuietMs += elapsed
+        durationByZone[activeZoneName] = (durationByZone[activeZoneName] ?: 0L) + elapsed
+    }
+
+    val topZone = durationByZone.maxByOrNull { it.value }?.key
+        ?: switchesByZone.maxByOrNull { it.value }?.key
+
+    return WeeklyQuietStats(
+        totalQuietMinutes = TimeUnit.MILLISECONDS.toMinutes(totalQuietMs),
+        totalSwitches = totalSwitches,
+        topZoneName = topZone
+    )
+}
+
+private fun formatQuietDuration(totalMinutes: Long): String {
+    val hours = totalMinutes / 60
+    val mins = totalMinutes % 60
+    return when {
+        hours > 0 && mins > 0 -> "${hours}h ${mins}m"
+        hours > 0 -> "${hours}h"
+        else -> "${mins}m"
     }
 }
